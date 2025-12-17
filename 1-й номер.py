@@ -1,11 +1,10 @@
 import math
 import numpy as np
 import xml.etree.ElementTree as ET
-from xml.dom import minidom
 import matplotlib.pyplot as plt
 import os
 
-class RCSCalculator: #класс для расчета ЭПР
+class RCSCalculator:
     def __init__(self, diameter):
         self.diameter = diameter
         self.radius = diameter / 2
@@ -55,15 +54,8 @@ class RCSCalculator: #класс для расчета ЭПР
                 hn1 = jn + 1j * yn
                 hn1_deriv = jn_deriv + 1j * yn_deriv
                 
-                if abs(jn) > 1e-10 and abs(hn1_deriv) > 1e-10:
-                    an = (kr * jn_deriv) / (kr * hn1_deriv)
-                else:
-                    an = 0
-                
-                if abs(jn_deriv) > 1e-10 and abs(hn1) > 1e-10:
-                    bn = (kr * jn) / (kr * hn1)
-                else:
-                    bn = 0
+                an = (kr * jn_deriv) / (kr * hn1_deriv) if abs(jn) > 1e-10 and abs(hn1_deriv) > 1e-10 else 0
+                bn = (kr * jn) / (kr * hn1) if abs(jn_deriv) > 1e-10 and abs(hn1) > 1e-10 else 0
                 
                 term = ((-1) ** n) * (2*n + 1) * (bn - an)
                 sigma += term
@@ -75,195 +67,67 @@ class RCSCalculator: #класс для расчета ЭПР
                 break
         
         rcs = (wavelength ** 2 / math.pi) * abs(sigma) ** 2
-        return max(rcs, 1e-20) 
-
-class ResultWriter:
-    
-    @staticmethod
-    def write_xml_format5(frequencies, wavelengths, rcs_values, filename):
-        root = ET.Element("data")
-        
-        for i, (freq, lam, rcs) in enumerate(zip(frequencies, wavelengths, rcs_values)):
-            row = ET.SubElement(root, "row")
-            
-            freq_elem = ET.SubElement(row, "freq")
-            freq_elem.text = f"{freq:.6e}"
-            
-            lambda_elem = ET.SubElement(row, "lambda")
-            lambda_elem.text = f"{lam:.6e}"
-            
-            rcs_elem = ET.SubElement(row, "rcs")
-            rcs_elem.text = f"{rcs:.6e}"
-        
-        xml_str = '<?xml version="1.0" encoding="UTF-8"?>\n'
-        xml_str += ET.tostring(root, encoding='unicode')
-        
-        with open(filename, 'w', encoding='utf-8') as f:
-            f.write(xml_str)
+        return max(rcs, 1e-20)
 
 def read_parameters_from_file(filename):
-    print(f"Чтение параметров из файла: {filename}")
-    
+    print(f"Чтение параметров из {filename}")
     if not os.path.exists(filename):
         print(f"Файл {filename} не найден!")
         return None, None, None
-    
     try:
-        with open(filename, 'r', encoding='utf-8') as f:
-            content = f.read().strip()
-            print(f"Содержимое файла:\n{content}")
-            print("-" * 50)
-            
-            lines = content.split('\n')
-            params = {}
-            
-            for line in lines:
-                line = line.strip()
-                if not line:
-                    continue
-                
-                if '=' in line:
-                    key, value = line.split('=', 1)
-                    key = key.strip()
-                    value = value.strip()
-                elif ':' in line:
-                    key, value = line.split(':', 1)
-                    key = key.strip()
-                    value = value.strip()
-                elif '\t' in line:
-                    parts = line.split('\t')
-                    if len(parts) >= 2:
-                        key, value = parts[0], parts[1]
-                    else:
-                        continue
-                else:
-                    parts = line.split()
-                    if len(parts) >= 3:
-                        params['D'] = float(parts[0])
-                        params['fmin'] = float(parts[1])
-                        params['fmax'] = float(parts[2])
-                    continue
-                
-                try:
-                    if '#' in value:
-                        value = value.split('#')[0].strip()
-                    if '//' in value:
-                        value = value.split('//')[0].strip()
-                    
-                    params[key] = float(value)
-                except ValueError as e:
-                    print(f"Ошибка преобразования значения '{value}' для ключа '{key}': {e}")
-                    continue
-
-            required_params = ['D', 'fmin', 'fmax']
-            missing_params = [p for p in required_params if p not in params]
-            
-            if missing_params:
-                print(f"Отсутствуют параметры: {missing_params}")
-                return None, None, None
-            
-            diameter = params['D']
-            f_min = params['fmin']
-            f_max = params['fmax']
-            
-            print("Успешно прочитаны параметры:")
-            print(f"  Диаметр сферы (D): {diameter} м")
-            print(f"  Минимальная частота (fmin): {f_min:.2e} Гц")
-            print(f"  Максимальная частота (fmax): {f_max:.2e} Гц")
-            
-            return diameter, f_min, f_max
-            
+        with open(filename, 'r') as f:
+            lines = f.readlines()
+        params = {}
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            if '=' in line:
+                key, val = line.split('=', 1)
+                params[key.strip()] = float(val.split('#')[0].strip())
+        required = ['D', 'fmin', 'fmax']
+        if not all(p in params for p in required):
+            print("Отсутствуют параметры")
+            return None, None, None
+        return params['D'], params['fmin'], params['fmax']
     except Exception as e:
-        print(f"Ошибка при чтении файла {filename}: {e}")
+        print(f"Ошибка: {e}")
         return None, None, None
-
-    with open('task_rcs_01.txt', 'w', encoding='utf-8') as f:
-        f.write(sample_content)
-    print("Создан примерный файл task_rcs_01.txt")
 
 def main():
     print("Расчет ЭПР идеально проводящей сферы")
-    print("=" * 60)
-    
-    input_filename = 'task_rcs_01.txt'
-    diameter, f_min, f_max = read_parameters_from_file(input_filename)
-
+    print("=" * 50)
+    diameter, f_min, f_max = read_parameters_from_file('task_rcs_01.txt')
     if diameter is None:
-        print(f"\nНе удалось прочитать параметры из файла {input_filename}")
-        create_sample_parameters_file()
-        print("Пожалуйста, проверьте файл и запустите программу снова.")
+        print("Не удалось прочитать параметры")
         return
-
-    if f_min >= f_max:
-        print("Ошибка: fmin должен быть меньше fmax!")
+    if f_min >= f_max or diameter <= 0:
+        print("Ошибка в параметрах")
         return
-    
-    if diameter <= 0:
-        print("Ошибка: диаметр должен быть положительным числом!")
-        return
-    
-    print(f"\nПараметры расчета:")
-    print(f"  Диаметр сферы: {diameter} м")
-    print(f"  Радиус сферы: {diameter/2:.3f} м")
-    print(f"  Диапазон частот: {f_min:.2e} - {f_max:.2e} Гц")
-    print(f"  Диапазон длин волн: {3e8/f_max:.2e} - {3e8/f_min:.2e} м")
-
     calculator = RCSCalculator(diameter)
-    
-    num_points = 200
-    frequencies = np.logspace(np.log10(f_min), np.log10(f_max), num_points)
+    frequencies = np.logspace(np.log10(f_min), np.log10(f_max), 200)
     wavelengths = 3e8 / frequencies
-    rcs_values = []
-
-    print(f"\nРасчет ЭПР для {num_points} точек...")
-    for i, freq in enumerate(frequencies):
-        rcs = calculator.calculate_rcs(freq)
-        rcs_values.append(rcs)
-        
-        if (i + 1) % 40 == 0 or (i + 1) == num_points:
-            progress = ((i + 1) / num_points) * 100
-            print(f"  Прогресс: {i+1}/{num_points} точек ({progress:.1f}%)")
+    rcs_values = [calculator.calculate_rcs(f) for f in frequencies]
     
-    # класс для выводов результата
-    writer = ResultWriter()
-    output_filename = 'result_rcs.xml'
-    writer.write_xml_format5(frequencies, wavelengths, rcs_values, output_filename)
+    root = ET.Element("data")
+    for f, w, r in zip(frequencies, wavelengths, rcs_values):
+        row = ET.SubElement(root, "row")
+        ET.SubElement(row, "freq").text = f"{f:.6e}"
+        ET.SubElement(row, "lambda").text = f"{w:.6e}"
+        ET.SubElement(row, "rcs").text = f"{r:.6e}"
+    ET.ElementTree(root).write('result_rcs.xml', encoding='utf-8', xml_declaration=True)
     
-    print(f"\nРезультаты сохранены в файл: {output_filename}")
+    plt.figure(figsize=(12, 7))
+    plt.loglog(frequencies, rcs_values, 'b-', linewidth=2)
+    plt.xlabel('Частота, Гц')
+    plt.ylabel('ЭПР, м²')
+    plt.title(f'ЭПР идеально проводящей сферы (D = {diameter} м)')
+    plt.grid(True, which="both", ls="-", alpha=0.3)
+    plt.tight_layout()
+    plt.savefig('rcs_plot.png', dpi=300)
+    plt.show()
     
-    print("\nПервые 5 строк результата:")
-    try:
-        with open(output_filename, 'r', encoding='utf-8') as f:
-            lines = f.readlines()[:8]
-            for i, line in enumerate(lines):
-                if i < 7:
-                    print(f"  {line.rstrip()}")
-                elif i == 7:
-                    print("  ...")
-    except Exception as e:
-        print(f"Ошибка при чтении результата: {e}")
-
-    print("\nПостроение графика")
-    try:
-        plt.figure(figsize=(12, 7))
-        plt.loglog(frequencies, rcs_values, 'b-', linewidth=2, label='ЭПР сферы')
-        plt.xlabel('Частота, Гц', fontsize=12)
-        plt.ylabel('ЭПР, м²', fontsize=12)
-        plt.title(f'ЭПР идеально проводящей сферы (D = {diameter} м)', fontsize=14)
-        plt.grid(True, which="both", ls="-", alpha=0.3)
-        plt.legend()
-        plt.tight_layout()
-        
-        plot_filename = 'rcs_plot.png'
-        plt.savefig(plot_filename, dpi=300, bbox_inches='tight')
-        print(f"График сохранен как: {plot_filename}")
-        plt.show()
-        
-    except Exception as e:
-        print(f"Ошибка при построении графика: {e}")
-        print("График не будет построен, но расчет завершен успешно.")
-    
-    print("\nРасчет завершен!")
+    print("Результаты сохранены в result_rcs.xml и rcs_plot.png")
 
 if __name__ == "__main__":
     main()
